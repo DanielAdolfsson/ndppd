@@ -295,8 +295,9 @@ static bool ndL_accept_name(ndL_state_t *state, char *str, size_t size)
 {
     static const char *valid = "$-_.";
     ndL_state_t tmp = *state;
+    size_t len = 0;
 
-    while (size > 0 && tmp.offset < tmp.length) {
+    while (tmp.offset < tmp.length) {
         char c = tmp.data[tmp.offset];
 
         if ((tmp.offset == state->offset && !isalpha(c)) ||
@@ -304,7 +305,10 @@ static bool ndL_accept_name(ndL_state_t *state, char *str, size_t size)
             break;
         }
 
-        *str++ = c;
+        if (len + 1 >= size)
+            return false;
+
+        str[len++] = c;
         tmp.offset++;
         tmp.column++;
     }
@@ -312,7 +316,7 @@ static bool ndL_accept_name(ndL_state_t *state, char *str, size_t size)
     if (!size || tmp.offset == state->offset)
         return false;
 
-    *str = 0;
+    str[len] = 0;
     *state = tmp;
     return true;
 }
