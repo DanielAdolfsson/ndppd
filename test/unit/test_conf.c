@@ -545,6 +545,13 @@ void test_conf(void)
            "a duplicate proxy for the same interface is rejected");
     }
 
+    /* Names must leave room for their terminator. A 32-character key is
+     * the exact-capacity case; longer interface names reach the same helper. */
+    ok(!load("jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj yes\n"),
+       "a key that fills its buffer is rejected");
+    ok(!load("proxy a123456789abcdef {\n}\n"),
+       "an oversized interface name is rejected");
+
     /* --- the shipped example --------------------------------------------------- */
 
     /* ndppd.conf-dist is what a new user copies.  Parsing it here means the
