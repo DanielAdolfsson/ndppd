@@ -284,10 +284,10 @@ void nd_session_update(nd_session_t *session)
             int shift = session->ons_count / 3;
             if (shift > 20)
                 shift = 20; /* cap: 2^20 * retrans_time avoids int overflow */
-            long time = session->ons_count && nd_conf_retrans_limit > 0 &&
-                                !(session->ons_count % nd_conf_retrans_limit)
-                            ? ((1 << shift) * nd_conf_retrans_time)
-                            : nd_conf_retrans_time;
+            int64_t time = session->ons_count && nd_conf_retrans_limit > 0 &&
+                                   !(session->ons_count % nd_conf_retrans_limit)
+                               ? ((int64_t)1 << shift) * nd_conf_retrans_time
+                               : nd_conf_retrans_time;
 
             if (nd_current_time - session->ons_time < time)
                 break;
