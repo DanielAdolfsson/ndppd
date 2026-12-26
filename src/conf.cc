@@ -106,7 +106,7 @@ bool conf::is_block() const
 const char* conf::skip(const char* str, bool newlines)
 {
     while (*str) {
-        while (*str && isspace(*str) && ((*str != '\n') || newlines))
+        while (*str && isspace((unsigned char)*str) && ((*str != '\n') || newlines))
             str++;
 
         if ((*str == '#') || ((*str == '/') && (*(str + 1) == '/'))) {
@@ -145,7 +145,9 @@ bool conf::parse_block(const char** str)
             return true;
         }
 
-        while (isalnum(*p) || (*p == '_') || (*p == '-')) {
+        const char* start = p;
+
+        while (isalnum((unsigned char)*p) || (*p == '_') || (*p == '-')) {
             ss << *p++;
         }
 
@@ -158,11 +160,17 @@ bool conf::parse_block(const char** str)
 
         ptr<conf> cf(new conf);
 
-        if (cf->parse(&p)) {
-            _map.insert(std::pair<std::string, ptr<conf> >(ss.str(), cf));
-        } else {
+        if (!cf->parse(&p)) {
             return false;
         }
+
+        // Nothing above takes this character, so it would stay here forever
+        if (p == start) {
+            logger::error() << logger::format("Unexpected character 0x%02x", (unsigned char)*p);
+            return false;
+        }
+
+        _map.insert(std::pair<std::string, ptr<conf> >(ss.str(), cf));
     }
 
     *str = p;
@@ -181,7 +189,7 @@ bool conf::parse(const char** str)
             ss << *p;
         p = skip(p, false);
     } else {
-        while (*p && isgraph(*p) && (*p != '{') && (*p != '}')) {
+        while (*p && isgraph((unsigned char)*p) && (*p != '{') && (*p != '}')) {
             ss << *p++;
         }
     }

@@ -122,7 +122,9 @@ ptr<session> proxy::find_or_create_session(const address& taddr)
             if (ru->is_auto()) {
                 ptr<route> rt = route::find(taddr);
 
-                if (rt->ifname() == _ifa->name()) {
+                if (!rt) {
+                    logger::debug() << "no route to " << taddr;
+                } else if (rt->ifname() == _ifa->name()) {
                     logger::debug() << "skipping route since it's using interface " << rt->ifname();
                 } else {
                     ptr<iface> ifa = rt->ifa();
