@@ -32,13 +32,14 @@
 #include <unistd.h>
 
 #ifdef __linux__
+#    include <netinet/if_ether.h> /* before <linux/if_ether.h>, musl needs this order */
+
 #    include <linux/filter.h>
 #    include <linux/if_ether.h>
 #    include <linux/if_link.h>
 #    include <linux/if_packet.h>
 #    include <linux/netlink.h>
 #    include <linux/rtnetlink.h>
-#    include <netinet/if_ether.h>
 #else
 #    include <fcntl.h>
 #    include <net/bpf.h>
