@@ -37,7 +37,7 @@
 #include "ndppd.h"
 
 /* Owned by ndppd.c in the real binary; the test drives it directly. */
-long nd_current_time = 1000000;
+int64_t nd_current_time = 1000000;
 bool nd_daemonized;
 bool nd_opt_daemonize;
 
@@ -226,7 +226,7 @@ const char *nd_iface_name(unsigned index, char *buf)
  * rt.c replacements.
  */
 
-long nd_rt_dump_timeout;
+int64_t nd_rt_dump_timeout;
 
 nd_rt_route_t *nd_rt_find_route(const nd_addr_t *addr, unsigned table)
 {

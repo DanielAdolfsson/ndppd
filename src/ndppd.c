@@ -28,7 +28,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
-#include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef __linux__
@@ -46,7 +46,7 @@ extern bool nd_iface_no_restore_flags;
 #    define NDPPD_CONFIG_PATH "/etc/ndppd.conf"
 #endif
 
-long nd_current_time;
+int64_t nd_current_time;
 bool nd_daemonized;
 
 bool nd_opt_daemonize;
@@ -162,6 +162,15 @@ __attribute__((unused)) static bool ndL_netns(const char *name)
 }
 #endif
 
+/* The timers must not notice when somebody sets the date. */
+static void ndL_update_time()
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    nd_current_time = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 int main(int argc, char *argv[])
 {
     atexit(ndL_exit);
@@ -222,9 +231,7 @@ int main(int argc, char *argv[])
         }
     }
 
-    struct timeval t1;
-    gettimeofday(&t1, 0);
-    nd_current_time = t1.tv_sec * 1000 + t1.tv_usec / 1000;
+    ndL_update_time();
 
     nd_log_info("ndppd " NDPPD_VERSION);
 
@@ -261,7 +268,7 @@ int main(int argc, char *argv[])
     nd_rt_query_routes();
     bool querying_routes = true;
 
-    long last_session_update = 0;
+    int64_t last_session_update = 0;
 
     for (;;) {
         if (nd_current_time >= nd_rt_dump_timeout)
@@ -284,8 +291,7 @@ int main(int argc, char *argv[])
             break;
         }
 
-        gettimeofday(&t1, 0);
-        nd_current_time = t1.tv_sec * 1000 + t1.tv_usec / 1000;
+        ndL_update_time();
     }
 
     return 0;

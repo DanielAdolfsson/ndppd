@@ -67,14 +67,15 @@ void nd_log_printf(nd_loglevel_t level, const char *fmt, ...)
     } else {
         const char *names[] = { "error", "warning", "info", "debug", "trace" };
 
-        time_t time = nd_current_time / 1000;
+        struct timespec now;
+        clock_gettime(CLOCK_REALTIME, &now);
 
         struct tm tm;
-        localtime_r(&time, &tm);
+        localtime_r(&now.tv_sec, &tm);
 
         char time_buf[32];
         strftime(time_buf, sizeof(time_buf), "%F %T", &tm);
 
-        printf("%s.%03ld | %-8s | %s\n", time_buf, nd_current_time % 1000, names[level], buf);
+        printf("%s.%03d | %-8s | %s\n", time_buf, (int)(now.tv_nsec / 1000000), names[level], buf);
     }
 }

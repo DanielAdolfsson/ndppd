@@ -32,13 +32,14 @@
 #include <unistd.h>
 
 #ifdef __linux__
+#    include <netinet/if_ether.h> /* before <linux/if_ether.h>, musl needs this order */
+
 #    include <linux/filter.h>
 #    include <linux/if_ether.h>
 #    include <linux/if_link.h>
 #    include <linux/if_packet.h>
 #    include <linux/netlink.h>
 #    include <linux/rtnetlink.h>
-#    include <netinet/if_ether.h>
 #else
 #    include <fcntl.h>
 #    include <net/bpf.h>
@@ -72,6 +73,9 @@ static nd_io_t *ndL_io;
 
 //! Used when daemonizing to make sure the parent process does not restore these flags upon exit.
 bool nd_iface_no_restore_flags;
+
+/* An Ethernet header has 14 bytes. Two bytes in front of it align the headers that follow. */
+#define ND_ETH_PAD 2
 
 typedef struct __attribute__((packed)) {
     struct ether_header eh;
@@ -175,7 +179,7 @@ static uint16_t ndL_calculate_checksum(uint32_t sum, const void *data, size_t le
 
     for (size_t i = 0; i < length; i += 2) {
         if (i + 1 < length) {
-            sum += ntohs(*(uint16_t *)p);
+            sum += p[0] << 8 | p[1];
             p += 2;
         } else {
             sum += *p++;
@@ -277,10 +281,11 @@ static void ndL_io_handler(nd_io_t *io, __attribute__((unused)) int events)
         .sll_protocol = htons(ETH_P_IPV6),
     };
 
-    uint8_t buf[1024];
+    uint8_t buf[ND_ETH_PAD + 1024] ND_ALIGNED(4);
 
     for (;;) {
-        ssize_t len = nd_io_recv(io, (struct sockaddr *)&lladdr, sizeof(lladdr), buf, sizeof(buf));
+        ssize_t len = nd_io_recv(io, (struct sockaddr *)&lladdr, sizeof(lladdr), //
+                                 buf + ND_ETH_PAD, sizeof(buf) - ND_ETH_PAD);
 
         if (len == 0)
             return;
@@ -302,7 +307,7 @@ static void ndL_io_handler(nd_io_t *io, __attribute__((unused)) int events)
             continue;
         }
 
-        ndL_ip6_msg_t *msg = (ndL_ip6_msg_t *)buf;
+        ndL_ip6_msg_t *msg = (ndL_ip6_msg_t *)(buf + ND_ETH_PAD);
 
         if (msg->eh.ether_type != ntohs(ETHERTYPE_IPV6)) {
             nd_log_trace("non-IPv6 ethertype 0x%04x on %s, skip", ntohs(msg->eh.ether_type), iface->name);
@@ -680,21 +685,24 @@ ssize_t nd_iface_send_na(nd_iface_t *iface, const nd_addr_t *dst, const nd_lladd
     }
 
     struct __attribute__((packed)) {
+        uint8_t pad[ND_ETH_PAD];
         struct ether_header eh;
         struct ip6_hdr ip;
         struct nd_neighbor_advert na;
         struct nd_opt_hdr opt;
         struct ether_addr lladdr;
-    } msg = {
-        .ip.ip6_src = *(struct in6_addr *)tgt,
-        .ip.ip6_dst = *(struct in6_addr *)dst,
+    } msg ND_ALIGNED(4) = {
         .na.nd_na_type = ND_NEIGHBOR_ADVERT,
-        .na.nd_na_target = *(struct in6_addr *)tgt,
         .na.nd_na_flags_reserved = ND_NA_FLAG_OVERRIDE,
         .opt.nd_opt_type = ND_OPT_TARGET_LINKADDR,
         .opt.nd_opt_len = 1,
         .lladdr = *(struct ether_addr *)tgt_ll,
     };
+
+    /* nd_addr_t is packed, so tgt and dst don't have to be aligned like a struct in6_addr. */
+    memcpy(&msg.ip.ip6_src, tgt, sizeof(*tgt));
+    memcpy(&msg.ip.ip6_dst, dst, sizeof(*dst));
+    memcpy(&msg.na.nd_na_target, tgt, sizeof(*tgt));
 
     if (!nd_addr_is_multicast(dst))
         msg.na.nd_na_flags_reserved |= ND_NA_FLAG_SOLICITED;
@@ -705,25 +713,26 @@ ssize_t nd_iface_send_na(nd_iface_t *iface, const nd_addr_t *dst, const nd_lladd
     nd_log_info("Write NA tgt=%s [%s], dst=%s [%s(%s)]", //
                 nd_ntoa(tgt), nd_ll_ntoa(tgt_ll), nd_ntoa(dst), nd_ll_ntoa(dst_ll), iface->name);
 
-    return ndL_send_icmp6(iface, (ndL_ip6_msg_t *)&msg, sizeof(msg), dst_ll);
+    return ndL_send_icmp6(iface, (ndL_ip6_msg_t *)&msg.eh, sizeof(msg) - ND_ETH_PAD, dst_ll);
 }
 
 ssize_t nd_iface_send_ns(nd_iface_t *iface, const nd_addr_t *tgt)
 {
     struct __attribute__((packed)) {
+        uint8_t pad[ND_ETH_PAD];
         struct ether_header eh;
         struct ip6_hdr ip;
         struct nd_neighbor_solicit ns;
         struct nd_opt_hdr opt;
         struct ether_addr lladdr;
-    } msg = {
+    } msg ND_ALIGNED(4) = {
         .ns.nd_ns_type = ND_NEIGHBOR_SOLICIT,
-        .ns.nd_ns_target = *(struct in6_addr *)tgt,
         .opt.nd_opt_type = ND_OPT_SOURCE_LINKADDR,
         .opt.nd_opt_len = 1,
         .lladdr = *(struct ether_addr *)&iface->lladdr,
     };
 
+    memcpy(&msg.ns.nd_ns_target, tgt, sizeof(*tgt));
     ndL_get_local_addr(iface, (nd_addr_t *)&msg.ip.ip6_src);
 
     static const nd_addr_t multicast = { .u8 = { 0xff, 0x02, [11] = 0x01, 0xff, 0, 0, 0 } };
@@ -736,7 +745,7 @@ ssize_t nd_iface_send_ns(nd_iface_t *iface, const nd_addr_t *tgt)
 
     nd_log_trace("Write NS iface=%s, tgt=%s, src=%s", iface->name, nd_ntoa(tgt), nd_ntoa((nd_addr_t *)&msg.ip.ip6_src));
 
-    return ndL_send_icmp6(iface, (ndL_ip6_msg_t *)&msg, sizeof(msg), &ll_mcast);
+    return ndL_send_icmp6(iface, (ndL_ip6_msg_t *)&msg.eh, sizeof(msg) - ND_ETH_PAD, &ll_mcast);
 }
 
 bool nd_iface_startup()
