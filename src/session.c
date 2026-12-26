@@ -201,6 +201,7 @@ void nd_session_update(nd_session_t *session)
             break;
         }
 
+        session->ons_time = nd_current_time;
         nd_iface_send_ns(session->iface, &session->tgt_r);
         break;
 

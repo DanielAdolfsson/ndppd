@@ -2,7 +2,7 @@
 
 ```
 make check              # both layers
-make check-unit         # 242 assertions; no network, no privileges, no waiting
+make check-unit         # 247 assertions; no network, no privileges, no waiting
 make check-integration  #  63 assertions; a real daemon on real interfaces
 ```
 

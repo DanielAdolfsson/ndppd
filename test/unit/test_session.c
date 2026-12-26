@@ -237,6 +237,33 @@ void test_session(void)
         ok_int(fake_na_count, 1, "...and the queued subscriber is answered");
     }
 
+    /* --- INCOMPLETE waits retrans-time between two probes -------------------- */
+
+    {
+        fake_reset();
+        nd_conf_retrans_limit = 3;
+        nd_conf_retrans_time = 1000;
+
+        nd_rule_t *rule = rule_for(ND_MODE_IFACE, "2001:db8:0:1f::", 64);
+        nd_addr_t tgt = fake_addr("2001:db8:0:1f::2");
+
+        nd_session_t *s = nd_session_create(rule, &tgt);
+
+        /* The daemon ticks far more often than it should probe. */
+        advance(s, 100, 19);
+        ok_int(fake_ns_count, 2, "two probes were sent in the first 1.9 seconds");
+
+        advance(s, 100, 1);
+        ok_int(fake_ns_count, 3, "the third one goes out after two seconds");
+
+        advance(s, 100, 9);
+        ok_int(s->state, ND_STATE_INCOMPLETE, "the target has a full retrans-time to answer it");
+
+        advance(s, 100, 1);
+        ok_int(s->state, ND_STATE_INVALID, "then the session gives up");
+        ok_int(fake_ns_count, 3, "...without another probe");
+    }
+
     /* --- probing does not continue forever ----------------------------------- */
 
     {
